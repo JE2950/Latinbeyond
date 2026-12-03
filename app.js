@@ -14,6 +14,7 @@
     del(k) { try { localStorage.removeItem('lb.' + k); } catch (e) { } }
   };
   const DAY = 864e5;
+  const short = (t, n = 42) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
   const BOXDAYS = [0, 1, 3, 7, 16, 35, 90];
   const MODE_HINT = {
     la: 'Answer in Latin. Word order is not marked.',
@@ -28,7 +29,7 @@
   // ---------------------------------------------------------------- state
   const S = {
     meta: null, key: null, index: null, books: {}, settings: LS.get('settings', {}),
-    prog: LS.get('prog', null) || { items: {}, vocab: {}, seen: {}, last: null, v: 1 }
+    prog: LS.get('prog', null) || { items: {}, vocab: {}, seen: {}, drafts: {}, last: null, v: 1 }
   };
   const settings = (k, d) => (S.settings[k] ?? d);
   function saveSettings() { LS.set('settings', S.settings); }
@@ -156,7 +157,7 @@
     merge(remote) {
       if (!remote || typeof remote !== 'object') return false;
       let changed = false;
-      for (const part of ['items', 'vocab', 'seen']) {
+      for (const part of ['items', 'vocab', 'seen', 'drafts']) {
         const L = S.prog[part] = S.prog[part] || {}; const R = remote[part] || {};
         for (const k in R) {
           const rt = typeof R[k] === 'number' ? R[k] : (R[k] && R[k].t) || 0;
@@ -414,7 +415,7 @@
     const items = exItems(ex);
     const isPassage = !(ex.items && ex.items.length);
     app.innerHTML = `
-      <div class="crumbs"><a href="#/">Home</a> › <a href="#/b/${bid}">${esc(bk.short || bk.title)}</a> › <a href="#/c/${bid}/${c.id}?t=ex">${esc(c.title)}</a> › <a href="#/s/${bid}/${c.id}/${ex._s}">${esc(s.title)}</a></div>
+      <div class="crumbs"><a href="#/">Home</a> › <a href="#/b/${bid}">${esc(bk.short || bk.title)}</a> › <a href="#/c/${bid}/${c.id}?t=ex">${esc(c.title)}</a> › <a href="#/s/${bid}/${c.id}/${ex._s}">${esc(short(s.title))}</a></div>
       <div class="exhead"><h1>${esc(ex.label)}</h1>${ex.sub ? `<div><b>${esc(ex.sub)}</b></div>` : ''}<div class="instr">${esc(ex.instr || '')}</div>
       <div class="hint">${esc(MODE_HINT[mode] || MODE_HINT.self)}</div>${ex.note ? `<div class="hint">${esc(ex.note)}</div>` : ''}</div>
       ${ex.passage ? `<details class="passage-wrap" ${isPassage || ex.passage.length < 4000 ? 'open' : ''}><summary>${isPassage ? 'Passage' : 'Passage / table'}</summary><div class="${/<\w/.test(ex.passage) ? '' : 'passage-text'}">${ex.passage}</div></details>` : ''}
@@ -433,9 +434,11 @@
 
   function itemHTML(ex, it, isPassage) {
     const id = exKey(ex, it); const p = S.prog.items[id];
+    const d = (S.prog.drafts || {})[id];
+    const val = d && (!p || d.t > (p.t || 0)) ? d.v : (p ? p.a || '' : '');
     const long = isPassage || ex.mode === 'en' || ex.mode === 'la' || (it.q || '').length > 40;
-    const input = long ? `<textarea class="ans" rows="${isPassage ? 8 : 2}" placeholder="${isPassage ? 'Your translation' : 'Your answer'}" autocapitalize="off" autocorrect="off" spellcheck="false">${esc(p ? p.a || '' : '')}</textarea>`
-      : `<input class="ans" placeholder="Your answer" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(p ? p.a || '' : '')}">`;
+    const input = long ? `<textarea class="ans" rows="${isPassage ? 8 : 2}" placeholder="${isPassage ? 'Your translation' : 'Your answer'}" autocapitalize="off" autocorrect="off" spellcheck="false">${esc(val)}</textarea>`
+      : `<input class="ans" placeholder="Your answer" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(val)}">`;
     return `<div class="item ${p && p.s ? p.s : ''}" data-id="${esc(id)}" data-n="${it.n}">
       ${isPassage ? '' : `<div class="q"><span class="n">${esc(it.lab || it.n + '.')}</span><span class="qt">${it.q}</span></div>`}
       ${input}
@@ -516,6 +519,12 @@
       $('.check', el).addEventListener('click', () => check(el));
       $('.reveal', el).addEventListener('click', () => check(el, true));
       const inp = $('.ans', el);
+      let dt;
+      inp.addEventListener('input', () => {
+        clearTimeout(dt);
+        dt = setTimeout(() => { S.prog.drafts = S.prog.drafts || {}; S.prog.drafts[el.dataset.id] = { v: inp.value, t: Date.now() }; saveProg(); }, 900);
+        if (inp.tagName === 'TEXTAREA') { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight + 2, 600) + 'px'; }
+      });
       inp.addEventListener('keydown', e => {
         if (e.key === 'Enter' && (inp.tagName === 'INPUT' || e.metaKey || e.ctrlKey || (!e.shiftKey && !isPassage))) {
           e.preventDefault(); check(el);
@@ -648,7 +657,7 @@
       }
       const w = pool[i];
       const front = dir === 'el' ? w.en : w.la, back = dir === 'el' ? w.la : w.en;
-      app.innerHTML = `<div class="crumbs">${esc(title)} · ${esc(w._c || '')}</div>
+      app.innerHTML = `<div class="crumbs">${esc(w._b || '')} · ${esc(w._c || title)}</div>
         <div class="progress-line">${i + 1} of ${pool.length} · ${right} right</div>
         <div class="card flash"><div class="front">${esc(front)}</div><div class="back" id="back" hidden>${esc(back)}</div><div id="vres"></div></div>
         ${dir === 'fl' ? `<div class="btns" style="justify-content:center"><button class="btn" id="flip">Show</button></div>

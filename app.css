@@ -85,6 +85,8 @@ a.tile:active { transform: scale(.99); }
 .notes p.bullet, .box p.bullet { padding-left: 1.1rem; position: relative; }
 .notes p.bullet::before, .box p.bullet::before { content: "•"; position: absolute; left: .2rem; color: var(--gold); }
 .notes p.ex { margin: .15rem 0 .15rem 1rem; font-style: italic; }
+.notes p.ex.en { font-style: normal; color: var(--muted); margin-bottom: .5rem; }
+.notes p.ex.la { margin-top: .5rem; }
 .notes p.note { border-left: 3px solid var(--gold); padding-left: .7rem; color: var(--muted); }
 .notes table.grid, .box table.grid { font-family: var(--serif); }
 .notes pre { font-size: .8rem; overflow-x: auto; }
