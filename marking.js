@@ -39,7 +39,7 @@
   }
 
   function words(s, latin) {
-    let t = stripNotes(base(s));
+    let t = stripNotes(base(s)).replace(/\s*\/\s*/g, '/');
     if (latin) t = t.replace(/j/g, 'i').replace(/v/g, 'u');
     t = t.replace(/[^a-z0-9'\/\s-]/g, ' ').replace(/(^|\s)'|'(\s|$)/g, ' ').replace(/-/g, latin ? '' : ' ');
     let out = [];
@@ -143,13 +143,19 @@
     const mixed = /\s—\s/.test(String(key));
     const latin = !mixed && (mode === 'la' || mode === 'passage-la');
     if (!String(answer || '').trim()) return { verdict: 'w', score: 0, missing: [], extra: [], empty: true };
-    let user = words(answer, latin);
     // the key often repeats the Latin word from the question ("puella: nominative") — don't require it
     const qset = new Set(mode === 'short' || mode === 'en' || mode === 'self' ? words(question || '', false) : []);
-    if (!latin) user = user.filter(w => !ARTICLES.has(w) && !qset.has(w));
+    // the answer may itself give slash alternatives ("he/she/it walks"): try each reading
+    const rawUsers = variants(answer, latin).slice(0, 24);
+    const keep = w => !ARTICLES.has(w) && !qset.has(w);
     let best = { f: -1 };
-    for (let v of variants(key, latin)) {
-      if (!latin) v = v.filter(w => !ARTICLES.has(w) && !qset.has(w));
+    for (const v0 of variants(key, latin)) for (const u0 of rawUsers) {
+      let v = v0, user = u0;
+      if (!latin) {
+        const vf = v0.filter(keep);
+        // a one-word key such as "in" or "a" must not be filtered away
+        if (vf.length) { v = vf; user = u0.filter(keep); }
+      }
       if (!v.length) continue;
       const soft = softenTypos(user, v);
       const r = f1(soft.u, v);

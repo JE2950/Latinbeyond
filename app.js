@@ -416,7 +416,7 @@
     app.innerHTML = `
       <div class="crumbs"><a href="#/">Home</a> › <a href="#/b/${bid}">${esc(bk.short || bk.title)}</a> › <a href="#/c/${bid}/${c.id}?t=ex">${esc(c.title)}</a> › <a href="#/s/${bid}/${c.id}/${ex._s}">${esc(s.title)}</a></div>
       <div class="exhead"><h1>${esc(ex.label)}</h1>${ex.sub ? `<div><b>${esc(ex.sub)}</b></div>` : ''}<div class="instr">${esc(ex.instr || '')}</div>
-      <div class="hint">${esc(MODE_HINT[mode] || MODE_HINT.self)}</div></div>
+      <div class="hint">${esc(MODE_HINT[mode] || MODE_HINT.self)}</div>${ex.note ? `<div class="hint">${esc(ex.note)}</div>` : ''}</div>
       ${ex.passage ? `<details class="passage-wrap" ${isPassage || ex.passage.length < 4000 ? 'open' : ''}><summary>${isPassage ? 'Passage' : 'Passage / table'}</summary><div class="${/<\w/.test(ex.passage) ? '' : 'passage-text'}">${ex.passage}</div></details>` : ''}
       ${ex.keytext ? `<details class="passage-wrap"><summary>Answer key (whole exercise)</summary><div>${esc(ex.keytext)}</div></details>` : ''}
       <div id="items">${items.map(it => itemHTML(ex, it, isPassage)).join('')}</div>
@@ -437,7 +437,7 @@
     const input = long ? `<textarea class="ans" rows="${isPassage ? 8 : 2}" placeholder="${isPassage ? 'Your translation' : 'Your answer'}" autocapitalize="off" autocorrect="off" spellcheck="false">${esc(p ? p.a || '' : '')}</textarea>`
       : `<input class="ans" placeholder="Your answer" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(p ? p.a || '' : '')}">`;
     return `<div class="item ${p && p.s ? p.s : ''}" data-id="${esc(id)}" data-n="${it.n}">
-      ${isPassage ? '' : `<div class="q"><span class="n">${it.n}.</span><span class="qt">${it.q}</span></div>`}
+      ${isPassage ? '' : `<div class="q"><span class="n">${esc(it.lab || it.n + '.')}</span><span class="qt">${it.q}</span></div>`}
       ${input}
       <div class="act"><button class="mini check">Check</button><button class="mini reveal">Show answer</button>${p && p.s ? `<span class="pill ${p.s}">${p.s === 'r' ? 'right' : p.s === 'c' ? 'close' : 'wrong'} · tried ${p.n}×</span>` : ''}</div>
       <div class="res"></div></div>`;
@@ -454,9 +454,16 @@
 
   function resultHTML(ex, it, res, answer, saved) {
     const key = it.a || ex.a || '';
-    const label = { r: 'Right', c: 'Close — check the key', w: 'Not yet' }[res.verdict];
+    const label = res.open ? 'No printed answer — mark it yourself' : { r: 'Right', c: 'Close — check the key', w: 'Not yet' }[res.verdict];
     const shownKey = key ? highlightKey(key, res.verdict === 'r' ? [] : res.missing) : '<i>No answer printed in the key.</i>';
     const keyBlock = (ex.mode || '').startsWith('passage') ? `<div class="key" style="white-space:pre-wrap"><b>Book</b>${shownKey}</div>` : `<div class="key"><b>Book</b>${shownKey}</div>`;
+    if (res.open) {
+      return `<div class="result c"><div class="verdict">${label}</div>
+      <div class="over"><span>Your verdict:</span>
+        <button class="mini ov" data-v="r">✓ Right</button><button class="mini ov" data-v="c">≈ Close</button><button class="mini ov" data-v="w">✗ Wrong</button>
+        ${settings('aiKey') ? '<button class="mini askai">Ask Claude</button>' : '<span>Add an API key in Settings to have Claude mark these.</span>'}</div>
+      <div class="aiout"></div></div>`;
+    }
     return `<div class="result ${res.verdict}">
       <div class="verdict">${res.reveal ? 'Answer' : label}${res.score != null && !res.reveal && (ex.mode || '').startsWith('passage') ? ` · ${res.score}% match` : ''}${res.typos ? ' · spelling slip' : ''}</div>
       ${keyBlock}
@@ -477,12 +484,15 @@
       const it = byN[el.dataset.n]; const id = el.dataset.id;
       const answer = $('.ans', el).value.trim();
       let res;
+      const noKey = !(it.a || ex.a);
       if (reveal) res = { verdict: 'c', reveal: true, missing: [] };
+      else if (noKey) res = { verdict: null, open: true, missing: [] };
       else if (ex.mode === 'self' && /derivative/i.test(ex.instr || '')) res = Marking.markDerivative(answer, it.a || '', it.q || '');
       else res = Marking.mark(answer, it.a || ex.a || '', ex.mode || 'self', (it.q || '').replace(/<[^>]+>/g, ' '));
-      if (!reveal && res.empty) { toast('Type an answer first, or tap Show answer.'); return; }
+      if (!reveal && !res.open && res.empty) { toast('Type an answer first, or tap Show answer.'); return; }
+      if (res.open && !answer) { toast('Type your answer first.'); return; }
       let saved = null;
-      if (!reveal) { saved = res.verdict; record(id, res.verdict, answer, { score: res.score }); el.className = 'item ' + res.verdict; }
+      if (!reveal && !res.open) { saved = res.verdict; record(id, res.verdict, answer, { score: res.score }); el.className = 'item ' + res.verdict; }
       $('.res', el).innerHTML = resultHTML(ex, it, res, answer, saved);
       wrapTables(el); score();
       $$('.ov', el).forEach(b => b.addEventListener('click', () => {
@@ -543,7 +553,7 @@
         return `<div class="card"><div class="crumbs">${esc(g.bk.short || g.bk.title)} · ${esc(g.bk._chap[g.ex._c].title)}</div>
           <b>${esc(g.ex.label)}</b> <span class="muted small">${esc(g.ex.instr || '')}</span>
           <ul class="list">${its.map(it => { const p = S.prog.items[exKey(g.ex, it)];
-            return `<li><a href="#/e/${g.bid}/${encodeURIComponent(g.ex.id)}"><span class="grow small">${it.n ? it.n + '. ' : ''}${it.q ? it.q.replace(/<[^>]+>/g, '').slice(0, 90) : 'Passage translation'}</span><span class="pill ${p.s}">${p.s === 'c' ? 'close' : p.s === 'w' ? 'wrong' : 'again'}</span></a></li>`; }).join('')}</ul></div>`;
+            return `<li><a href="#/e/${g.bid}/${encodeURIComponent(g.ex.id)}"><span class="grow small">${it.lab ? it.lab + ' ' : it.n ? it.n + '. ' : ''}${it.q ? it.q.replace(/<[^>]+>/g, '').slice(0, 90) : 'Passage translation'}</span><span class="pill ${p.s}">${p.s === 'c' ? 'close' : p.s === 'w' ? 'wrong' : 'again'}</span></a></li>`; }).join('')}</ul></div>`;
       }).join('')}`;
   });
 

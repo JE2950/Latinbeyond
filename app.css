@@ -153,3 +153,15 @@ details.acc > .inner { padding: 0 1rem .8rem; }
 .kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .7rem; text-align: center; }
 .kpi b { display: block; font-size: 1.4rem; } .kpi span { font-family: var(--sans); font-size: .72rem; color: var(--muted); }
 hr.soft { border: 0; border-top: 1px solid var(--line); margin: 1.4rem 0; }
+
+/* passages from the PDF books: Latin with margin line numbers */
+.lat { margin: .6rem 0 1rem; font-size: 1rem; line-height: 1.65; }
+@media (max-width: 560px) { .lat { font-size: .94rem; } .lat .no { flex-basis: 1.2rem; } }
+.lat .ln { display: flex; gap: .6rem; }
+.lat .no { flex: 0 0 1.6rem; text-align: right; font-family: var(--sans); font-size: .72rem; color: var(--gold); padding-top: .35rem; }
+.qs { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .6rem; font-size: .95rem; }
+.qs p { margin: .2rem 0; } .qs p.qn { margin-top: .7rem; } .qs p.qc { padding-left: 1.6rem; }
+p.gloss { margin: .1rem 0; font-size: .92rem; } p.src { font-size: .85rem; color: var(--muted); text-align: right; font-style: italic; }
+.fnote { display: block; font-size: .82rem; color: var(--muted); border-left: 2px solid var(--gold); padding-left: .5rem; margin: .3rem 0; }
+sup.fnref { color: var(--gold); font-family: var(--sans); font-size: .65rem; }
+.passage-wrap table.grid td, .notes table.grid td { padding: .1rem .9rem .1rem 0; white-space: nowrap; }
