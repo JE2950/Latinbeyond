@@ -315,7 +315,7 @@
     app.innerHTML = `
       <div class="crumbs"><a href="#/">Home</a></div>
       <h1>${esc(bk.title)}</h1><p class="muted">${esc(bk.blurb || '')}</p>
-      <div class="seg"><a class="on" href="#/b/${bid}">Chapters</a><a href="#/cards/${bid}">Revision boxes</a><a href="#/vocab/${bid}/all">Vocab</a></div>
+      <div class="seg"><a class="on" href="#/b/${bid}">Chapters</a><a href="#/drill/${bid}">Mixed practice</a><a href="#/cards/${bid}">Revision boxes</a><a href="#/vocab/${bid}/all">Vocab</a></div>
       <ul class="list">${bk.chapters.map(c => {
         const m = meta.chapters.find(x => x.id === c.id) || { n: 0, v: 0 };
         const st = prefixStats(c.id + '-', m.n);
@@ -346,7 +346,8 @@
       }).join('')}</ul>`;
     } else if (tab === 'ex') {
       const exs = c.sections.flatMap(s => s.blocks.filter(b => b.type === 'ex').map(b => [s, b]));
-      body = `<ul class="list">${exs.map(([s, e]) => {
+      const hasItems = exs.some(([s, e]) => e.items && e.items.length);
+      body = (hasItems ? `<div class="btns" style="margin-bottom:.6rem"><a class="btn small" href="#/drill/${bid}/${cid}">Mixed practice from this chapter</a></div>` : '') + `<ul class="list">${exs.map(([s, e]) => {
         const st = exStats(e);
         const pill = st.done ? `<span class="pill ${st.w ? 'w' : st.c ? 'c' : 'r'}">${st.r}/${st.total}</span>` : `<span class="pill">${st.total}</span>`;
         return `<li><a href="#/e/${bid}/${encodeURIComponent(e.id)}"><span class="grow"><b>${esc(e.label)}</b> <span class="muted small">${esc(s.title)}</span>
@@ -482,9 +483,14 @@
   function bindExercise(ex, items, isPassage) {
     const byN = {}; items.forEach(it => byN[it.n] = it);
     const score = () => { const st = exStats(ex); $('#score').textContent = st.done ? `${st.r} right · ${st.c} close · ${st.w} wrong of ${st.total}` : ''; };
+    bindItems(el => ({ ex, it: byN[el.dataset.n], isPassage }), score);
+  }
+
+  // Wire up every .item in #items. resolve(el) gives {ex, it, isPassage} for that item.
+  function bindItems(resolve, score) {
     score();
     function check(el, reveal) {
-      const it = byN[el.dataset.n]; const id = el.dataset.id;
+      const { ex, it, isPassage } = resolve(el); const id = el.dataset.id;
       const answer = $('.ans', el).value.trim();
       let res;
       const noKey = !(it.a || ex.a);
@@ -516,6 +522,7 @@
       });
     }
     $$('#items .item').forEach(el => {
+      const { isPassage } = resolve(el);
       $('.check', el).addEventListener('click', () => check(el));
       $('.reveal', el).addEventListener('click', () => check(el, true));
       const inp = $('.ans', el);
@@ -528,7 +535,8 @@
       inp.addEventListener('keydown', e => {
         if (e.key === 'Enter' && (inp.tagName === 'INPUT' || e.metaKey || e.ctrlKey || (!e.shiftKey && !isPassage))) {
           e.preventDefault(); check(el);
-          const nx = el.nextElementSibling; if (nx) $('.ans', nx).focus();
+          const nx = el.nextElementSibling; while (nx && !nx.classList.contains('item')) { break; }
+          const nextItem = $$('#items .item')[$$('#items .item').indexOf(el) + 1]; if (nextItem) $('.ans', nextItem).focus();
         }
       });
     });
@@ -538,32 +546,68 @@
     });
   }
 
+  // A page of questions drawn from several exercises (review and mixed practice).
+  function mixedPage(title, intro, pairs, tabs) {
+    const keyOf = p => exKey(p.ex, p.it);
+    app.innerHTML = `<h1>${esc(title)}</h1><p class="muted">${intro}</p>${tabs || ''}
+      <div id="items">${pairs.map((p, i) => `<div class="mixhead crumbs" style="margin-top:1rem"><a href="#/e/${p.bid}/${encodeURIComponent(p.ex.id)}">${esc(p.bk.short || p.bk.title)} · ${esc(p.ex.label)}</a> — <i>${esc(p.ex.sub || p.ex.instr || '')}</i></div>`
+        + (p.isPassage && p.ex.passage ? `<details class="passage-wrap"><summary>Passage</summary><div>${p.ex.passage}</div></details>` : '')
+        + itemHTML(p.ex, p.it, p.isPassage).replace('<div class="item', `<div data-k="${i}" class="item`)).join('')}</div>
+      <div class="sticky-foot btns"><button class="btn" id="checkAll">Check all</button><span class="scorebox" id="score"></span></div>`;
+    wrapTables(app);
+    const score = () => {
+      let r = 0, c = 0, w = 0, done = 0;
+      $$('#items .item').forEach(el => { if (el.classList.contains('r')) r++; else if (el.classList.contains('c')) c++; else if (el.classList.contains('w')) w++; });
+      $('#score').textContent = `${r} right · ${c} close · ${w} wrong`;
+    };
+    $$('#items .item').forEach(el => el.className = 'item');
+    bindItems(el => pairs[+el.dataset.k], score);
+  }
+
+  async function pairsFromKeys(keys) {
+    const out = [];
+    for (const k of keys) {
+      const b = S.index.books.find(x => k.startsWith(x.id + '-')); if (!b) continue;
+      const bk = await book(b.id); const exId = k.split('#')[0]; const ex = bk._ex[exId]; if (!ex) continue;
+      const its = exItems(ex); const it = its.find(i => exKey(ex, i) === k); if (!it) continue;
+      out.push({ bid: b.id, bk, ex, it, isPassage: !(ex.items && ex.items.length) });
+    }
+    return out;
+  }
+
+  // mixed practice: up to 12 questions from a chapter or book, unanswered and weak ones first
+  route(/^\/drill\/([^/]+)(?:\/([^/]+))?$/, async (bid, cid) => {
+    const bk = await book(bid);
+    const pool = [];
+    for (const c of bk.chapters) {
+      if (cid && c.id !== cid) continue;
+      for (const s of c.sections) for (const ex of s.blocks) {
+        if (ex.type !== 'ex' || !(ex.items && ex.items.length)) continue;
+        for (const it of ex.items) {
+          const p = S.prog.items[exKey(ex, it)];
+          const w = !p ? 1 : p.s === 'w' ? 0 : p.s === 'c' ? 0.5 : 2 + (p.box || 0);
+          pool.push({ w: w + Math.random() * 1.5, bid, bk, ex, it, isPassage: false });
+        }
+      }
+    }
+    pool.sort((a, b) => a.w - b.w);
+    const pick = pool.slice(0, 12).sort(() => Math.random() - .5);
+    const where = cid ? bk._chap[cid].title : bk.title;
+    mixedPage('Mixed practice', `${esc(where)}: ${pick.length} questions from different exercises, ones you haven't done or got wrong first. <button class="mini" id="newSet">New set</button>`, pick);
+    $('#newSet').addEventListener('click', () => { render(); window.scrollTo(0, 0); });
+  });
+
   // ---------------------------------------------------------------- review
   route(/^\/review$/, async () => {
     const keys = dueItems();
     if (!keys.length) {
-      app.innerHTML = `<h1>Review</h1><div class="card"><p>Nothing due. Questions you get wrong or close come back here on a spaced schedule (1, 3, 7, 16 days…), and drop out once you get them right twice.</p></div>`;
+      app.innerHTML = `<h1>Review</h1><div class="seg"><a class="on" href="#/review">Questions</a><a href="#/vocab/all/due">Vocab due (${dueVocab()})</a></div><div class="card"><p>Nothing due. Questions you get wrong or close come back here on a spaced schedule (1, 3, 7, 16 days…), and drop out once you get them right twice.</p></div>`;
       return;
     }
-    const byBook = {};
-    for (const k of keys) { const b = S.index.books.find(x => k.startsWith(x.id + '-')); if (b) (byBook[b.id] = byBook[b.id] || []).push(k); }
     app.innerHTML = `<p class="muted center pad">Gathering ${keys.length} questions…</p>`;
-    const groups = [];
-    for (const bid in byBook) {
-      const bk = await book(bid);
-      const byEx = {};
-      for (const k of byBook[bid]) { const exId = k.split('#')[0]; (byEx[exId] = byEx[exId] || []).push(k); }
-      for (const exId in byEx) { const ex = bk._ex[exId]; if (ex) groups.push({ bid, bk, ex, keys: byEx[exId] }); }
-    }
-    app.innerHTML = `<h1>Review</h1><p class="muted">${keys.length} question${keys.length > 1 ? 's' : ''} due, from ${groups.length} exercise${groups.length > 1 ? 's' : ''}. Answer them again; anything you now get right moves further out.</p>
-      <div class="seg"><a class="on" href="#/review">Questions</a><a href="#/vocab/all/due">Vocab due</a></div>
-      ${groups.map(g => {
-        const its = exItems(g.ex).filter(it => g.keys.includes(exKey(g.ex, it)));
-        return `<div class="card"><div class="crumbs">${esc(g.bk.short || g.bk.title)} · ${esc(g.bk._chap[g.ex._c].title)}</div>
-          <b>${esc(g.ex.label)}</b> <span class="muted small">${esc(g.ex.instr || '')}</span>
-          <ul class="list">${its.map(it => { const p = S.prog.items[exKey(g.ex, it)];
-            return `<li><a href="#/e/${g.bid}/${encodeURIComponent(g.ex.id)}"><span class="grow small">${it.lab ? it.lab + ' ' : it.n ? it.n + '. ' : ''}${it.q ? it.q.replace(/<[^>]+>/g, '').slice(0, 90) : 'Passage translation'}</span><span class="pill ${p.s}">${p.s === 'c' ? 'close' : p.s === 'w' ? 'wrong' : 'again'}</span></a></li>`; }).join('')}</ul></div>`;
-      }).join('')}`;
+    const pairs = (await pairsFromKeys(keys.slice(0, 25)));
+    mixedPage('Review', `${keys.length} question${keys.length > 1 ? 's' : ''} due${keys.length > 25 ? ' (first 25 shown)' : ''}. Your last answer is filled in: fix it and check again.`, pairs,
+      `<div class="seg"><a class="on" href="#/review">Questions</a><a href="#/vocab/all/due">Vocab due (${dueVocab()})</a></div>`);
   });
 
   // ---------------------------------------------------------------- revision boxes (all checkpoints/summaries in a book)

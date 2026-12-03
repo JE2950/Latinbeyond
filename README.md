@@ -17,7 +17,9 @@ Progress saves in the browser at once. To share it between phone, iPad and lapto
 - **Topics**: each chapter's notes, tables and revision boxes, in book order, with that topic's exercises underneath.
 - **Exercises**: type an answer and press Check. Latin answers are marked without regard to word order; English answers accept every slash alternative in the key; a one-letter slip counts as close, not wrong. You can always overrule the marking.
 - **Ask Claude** (optional): with an Anthropic API key in Settings, translations can be marked by Claude against the book's model answer.
-- **Review**: anything wrong or close comes back after 1, 3, 7, 16 days and drops out once right.
+- **Review**: anything wrong or close comes back after 1, 3, 7, 16 days, answerable on the review page itself, and drops out once right.
+- **Mixed practice**: twelve questions drawn from across a chapter or book, unanswered and weak ones first.
+- **Drafts**: half-typed answers save as you type and follow you to your other devices.
 - **Quick look**: search every topic in every book.
 - **Vocab**: each chapter's word list as typed tests (both directions) or flip cards, on the same spaced schedule.
 
