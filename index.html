@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Latin Beyond</title>
-<meta name="theme-color" content="#7a1f1f">
+<meta name="theme-color" content="#fbfbfd">
+<script>(function(){var t;try{t=localStorage.getItem('jelt.theme')}catch(e){}if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t);document.querySelector('meta[name=theme-color]').setAttribute('content',t==='dark'?'#000000':'#fbfbfd')})();</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Latin Beyond">
 <meta name="robots" content="noindex, nofollow">
 <link rel="manifest" href="manifest.webmanifest">
@@ -25,10 +26,84 @@
     <a href="#/revise" data-tab="revise">Quick look</a>
     <a href="#/settings" data-tab="settings">Settings</a>
   </nav>
+  <button id="themeBtn" class="iconbtn" type="button" aria-label="Switch light or dark mode" title="Light or dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a.6.6 0 0 0-.8-.7A9.6 9.6 0 1 0 21.2 15.4a.6.6 0 0 0-.7-.8z"/></svg></button>
 </header>
 <main id="app"><p class="muted center pad">Loading…</p></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="marking.js"></script>
 <script src="app.js"></script>
+<script>
+(function(){
+  var root=document.documentElement, meta=document.querySelector('meta[name=theme-color]');
+  function apply(t){root.setAttribute('data-theme',t);meta.setAttribute('content',t==='dark'?'#000000':'#fbfbfd');}
+  document.getElementById('themeBtn').addEventListener('click',function(){
+    var t=root.getAttribute('data-theme')==='dark'?'light':'dark';apply(t);try{localStorage.setItem('jelt.theme',t)}catch(e){}
+  });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(e){
+    var saved;try{saved=localStorage.getItem('jelt.theme')}catch(x){}if(saved!=='light'&&saved!=='dark')apply(e.matches?'dark':'light');
+  });
+})();
+</script>
+<script>
+/* Shrink each table's type until it fits its panel (never below 11px). */
+(function(){
+  var app=document.getElementById('app'), q=0;
+  /* Book tables the PDF reader could not split arrive as monospaced text: turn them into real tables. */
+  function preToTable(pre){
+    pre.dataset.t = '1';
+    var lines = pre.textContent.replace(/\t/g, '    ').split('\n').filter(function(l){ return l.trim(); });
+    var gappy = function(l){ return /\S {2,}\S/.test(l.trim()); };
+    var cap = [];
+    while (lines.length && !gappy(lines[0])) cap.push(lines.shift().trim());
+    var rowsIn = lines.filter(gappy);
+    if (rowsIn.length < 2) return;
+    var w = Math.max.apply(null, lines.map(function(l){ return l.length; }));
+    var pad = rowsIn.map(function(l){ return l + ' '.repeat(w - l.length); });
+    var lead = Math.min.apply(null, rowsIn.map(function(l){ return l.search(/\S/); }));
+    /* a gap is two or more columns that are blank in most rows */
+    var gapCol = []; for (var i = 0; i < w; i++) gapCol[i] = pad.filter(function(l){ return l[i] === ' '; }).length >= (pad.length < 5 ? pad.length : Math.ceil(pad.length * 0.8));
+    var gaps = [], i = lead;
+    var wide = function(k){
+      if (pad.filter(function(l){ return l[k] === ' ' && l[k + 1] !== ' '; }).length < pad.length - 1) return false;
+      var both = pad.filter(function(l){ return l.slice(0, k).trim() && l.slice(k + 1).trim(); });
+      return both.length > 0 && both.filter(function(l){ return l[k - 1] === ' '; }).length * 2 >= both.length;
+    };
+    while (i < w) { if (gapCol[i]) { var j = i; while (j < w && gapCol[j]) j++; var right = pad.filter(function(l){ return l.slice(j).trim(); }).length;
+      if (j < w && right >= Math.max(2, Math.ceil(pad.length / 2)) && (j - i >= 2 || (pad.length < 5 && wide(i)))) gaps.push([i, j]); i = j; } else i++; }
+    if (!gaps.length || gaps.length > 7) return;
+    var n = gaps.length + 1;
+    var esc = function(t){ return t.replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
+    var out = lines.map(function(l){
+      var crosses = gaps.filter(function(g){ return l.slice(g[0], g[1]).trim(); }).length;
+      if (!gappy(l) && crosses > 1) return '<tr class="note"><td colspan="' + n + '">' + esc(l.trim()) + '</td></tr>';
+      var cuts = [], ok = true, from = 0;
+      gaps.forEach(function(g){
+        var seg = l.slice(g[0], g[1]);
+        if (!seg.trim()) { cuts.push([g[0], g[1]]); from = g[1]; return; }
+        var k = l.lastIndexOf(' ', g[1]); if (k < Math.max(from, g[0] - 1)) { ok = false; return; }
+        cuts.push([k, k + 1]); from = k + 1;
+      });
+      if (!ok) return '<tr class="note"><td colspan="' + n + '">' + esc(l.trim()) + '</td></tr>';
+      var cells = [], st = 0; cuts.forEach(function(c){ cells.push(l.slice(st, c[0])); st = c[1]; }); cells.push(l.slice(st));
+      return '<tr>' + cells.map(function(c){ return '<td>' + esc(c.trim()) + '</td>'; }).join('') + '</tr>';
+    });
+    var box = document.createElement('div'); box.className = 'scrollx'; box.innerHTML = '<table class="grid">' + out.join('') + '</table>';
+    if (cap.length) { var p = document.createElement('p'); p.textContent = cap.join(' '); pre.before(p); }
+    pre.replaceWith(box);
+  }
+  function fit(){ q=0;
+    app.querySelectorAll('.notes pre:not([data-t]), .box pre:not([data-t]), details.acc pre:not([data-t])').forEach(preToTable);
+    app.querySelectorAll('.scrollx, .notes pre').forEach(function(el){
+      el.style.fontSize=''; el.classList.remove('tight'); var fs=parseFloat(getComputedStyle(el).fontSize);
+      while(el.scrollWidth>el.clientWidth && fs>11){ fs-=.5; el.style.fontSize=fs+'px'; }
+      if(el.scrollWidth>el.clientWidth){ el.classList.add('tight'); }
+    });
+  }
+  function soon(){ if(!q) q=requestAnimationFrame(fit); }
+  new MutationObserver(soon).observe(app,{childList:true,subtree:true});
+  addEventListener('resize',soon);
+  app.addEventListener('toggle',soon,true);
+})();
+</script>
 </body>
 </html>
